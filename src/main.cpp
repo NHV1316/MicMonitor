@@ -30,8 +30,8 @@ const int HOTKEY_MUTE = 1;
 enum {
     IDC_IN = 101, IDC_CHMODE, IDC_EXCL_IN, IDC_OUT, IDC_EXCL_OUT, IDC_VOL, IDC_VOL_LABEL, IDC_MUTE,
     IDC_SAFE, IDC_SAFE_LABEL, IDC_METER, IDC_START, IDC_REFRESH, IDC_STATUS, IDC_AUTORUN,
-    IDC_AUTOSTART, IDC_TRAYCLOSE, IDC_MUSIC_ON, IDC_MUSIC, IDC_MUSIC_VOL, IDC_MUSIC_VOL_LABEL,
-    IDM_SHOW = 201, IDM_TOGGLE, IDM_MUTE, IDM_EXIT,
+    IDC_AUTOSTART, IDC_TRAYCLOSE, IDC_MUSIC_ON, IDC_MUSIC, IDC_MUSIC_VOL, IDC_MUSIC_VOL_LABEL, IDC_CALLS,
+    IDM_SHOW = 201, IDM_TOGGLE, IDM_MUTE, IDM_CALLS, IDM_EXIT,
 };
 
 struct Settings {
@@ -44,6 +44,7 @@ struct Settings {
     int safetyMs = 2;
     bool autoStart = true; // start monitoring when the app opens
     bool trayOnClose = true;
+    bool callFriendly = true;  // Meet, Zoom, Discord can always use the mic and DAC
     bool musicOn = false;
     std::wstring musicId, musicName;
     int musicGainDb10 = 0;
@@ -52,7 +53,7 @@ struct Settings {
 HINSTANCE g_inst;
 HWND g_wnd;
 HWND g_in, g_chmode, g_exclIn, g_out, g_exclOut, g_vol, g_volLabel, g_mute, g_safe, g_safeLabel, g_meter,
-    g_start, g_refresh, g_status, g_autorun, g_autostart, g_trayclose, g_musicOn, g_music, g_musicVol, g_musicVolLabel;
+    g_start, g_refresh, g_status, g_autorun, g_autostart, g_trayclose, g_musicOn, g_music, g_musicVol, g_musicVolLabel, g_calls;
 HFONT g_font;
 double g_scale = 1.0;
 Settings g_set;
@@ -111,6 +112,7 @@ void LoadSettings() {
     if (g_set.safetyMs < 0 || g_set.safetyMs > 50) g_set.safetyMs = 2;
     g_set.autoStart = ReadInt(L"AutoStart", 1, p) != 0;
     g_set.trayOnClose = ReadInt(L"TrayOnClose", 1, p) != 0;
+    g_set.callFriendly = ReadInt(L"CallFriendly", 1, p) != 0;
     g_set.musicOn = ReadInt(L"MusicMode", 0, p) != 0;
     g_set.musicId = ReadStr(L"MusicId", p);
     g_set.musicName = ReadStr(L"MusicName", p);
@@ -132,6 +134,7 @@ void SaveSettings() {
     WriteInt(L"SafetyMs", g_set.safetyMs, p);
     WriteInt(L"AutoStart", g_set.autoStart, p);
     WriteInt(L"TrayOnClose", g_set.trayOnClose, p);
+    WriteInt(L"CallFriendly", g_set.callFriendly, p);
     WriteInt(L"MusicMode", g_set.musicOn, p);
     WriteStr(L"MusicId", g_set.musicId, p);
     WriteStr(L"MusicName", g_set.musicName, p);
@@ -229,6 +232,7 @@ bool StartEngine() {
     cfg.outputId = g_set.outId;
     cfg.exclusiveInput = g_set.exclusiveIn;
     cfg.exclusiveOutput = g_set.exclusiveOut;
+    cfg.callFriendly = g_set.callFriendly;
     if (g_set.musicOn) {
         if (g_set.musicId.empty() || g_set.musicId == g_set.outId) {
             g_lastError = L"Music mode needs a different output device than your DAC (for example your PC's "
@@ -283,6 +287,9 @@ void UpdateMusicVolLabel() {
 void UpdateMusicEnable() {
     EnableWindow(g_music, g_set.musicOn);
     EnableWindow(g_musicVol, g_set.musicOn);
+    // Call-friendly mode overrides the exclusive options, so grey them out.
+    EnableWindow(g_exclIn, !g_set.callFriendly);
+    EnableWindow(g_exclOut, !g_set.callFriendly);
 }
 void UpdateSafeLabel() {
     wchar_t buf[32];
@@ -305,6 +312,12 @@ void UpdateStatus() {
                  g_engine.FillMs(), g_engine.TargetMs(), g_engine.DriftPpm(), g_engine.Underruns(),
                  g_engine.Overruns());
         s = buf;
+        if (g_set.callFriendly) {
+            s += L"\r\nCall-friendly mode is on: Meet, Zoom and Discord can use the mic and DAC.";
+        } else if (g_set.exclusiveIn || g_set.exclusiveOut) {
+            s += g_set.exclusiveIn ? L"\r\nWarning: Exclusive mic is on, so Meet, Zoom and Discord can't use the mic."
+                                   : L"\r\nWarning: Exclusive DAC is on, so other apps can't play on the DAC.";
+        }
         if (!i.musicDesc.empty()) {
             wchar_t mb[300];
             swprintf(mb, 300, L"\r\nMusic:  %ls  -  %ls", i.musicDesc.c_str(),
@@ -368,6 +381,7 @@ void ShowTrayMenu() {
     AppendMenuW(m, MF_STRING, IDM_SHOW, L"Show MicMonitor");
     AppendMenuW(m, MF_STRING, IDM_TOGGLE, g_wantRunning ? L"Stop monitoring" : L"Start monitoring");
     AppendMenuW(m, MF_STRING | (g_set.mute ? MF_CHECKED : 0), IDM_MUTE, L"Mute\tCtrl+Alt+M");
+    AppendMenuW(m, MF_STRING | (g_set.callFriendly ? MF_CHECKED : 0), IDM_CALLS, L"Call-friendly mode");
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING, IDM_EXIT, L"Exit");
     SetMenuDefaultItem(m, IDM_SHOW, FALSE);
@@ -430,11 +444,13 @@ void CreateControls() {
     g_start = Make(L"BUTTON", L"Start monitoring", BS_DEFPUSHBUTTON | WS_TABSTOP, L, 390, 160, 32, IDC_START);
     g_refresh = Make(L"BUTTON", L"Refresh devices", BS_PUSHBUTTON | WS_TABSTOP, 186, 390, 140, 32, IDC_REFRESH);
 
-    g_status = Make(L"STATIC", L"", SS_LEFT | SS_NOPREFIX, L, 434, W, 102, IDC_STATUS);
+    g_status = Make(L"STATIC", L"", SS_LEFT | SS_NOPREFIX, L, 434, W, 118, IDC_STATUS);
 
-    g_autorun = Make(L"BUTTON", L"Start with Windows (in the tray)", BS_AUTOCHECKBOX | WS_TABSTOP, L, 542, 240, 20, IDC_AUTORUN);
-    g_autostart = Make(L"BUTTON", L"Start monitoring when opened", BS_AUTOCHECKBOX | WS_TABSTOP, 262, 542, 222, 20, IDC_AUTOSTART);
-    g_trayclose = Make(L"BUTTON", L"Keep running in the tray when I close the window", BS_AUTOCHECKBOX | WS_TABSTOP, L, 566, W, 20, IDC_TRAYCLOSE);
+    g_calls = Make(L"BUTTON", L"Call-friendly mode: let Meet, Zoom and Discord use the mic and DAC too",
+                   BS_AUTOCHECKBOX | WS_TABSTOP, L, 558, W, 20, IDC_CALLS);
+    g_autorun = Make(L"BUTTON", L"Start with Windows (in the tray)", BS_AUTOCHECKBOX | WS_TABSTOP, L, 582, 240, 20, IDC_AUTORUN);
+    g_autostart = Make(L"BUTTON", L"Start monitoring when opened", BS_AUTOCHECKBOX | WS_TABSTOP, 262, 582, 222, 20, IDC_AUTOSTART);
+    g_trayclose = Make(L"BUTTON", L"Keep running in the tray when I close the window", BS_AUTOCHECKBOX | WS_TABSTOP, L, 606, W, 20, IDC_TRAYCLOSE);
 
     SendMessageW(g_chmode, CB_SETCURSEL, g_set.channelMode, 0);
     SendMessageW(g_exclIn, BM_SETCHECK, g_set.exclusiveIn ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -446,6 +462,7 @@ void CreateControls() {
     SendMessageW(g_autostart, BM_SETCHECK, g_set.autoStart ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(g_trayclose, BM_SETCHECK, g_set.trayOnClose ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(g_musicOn, BM_SETCHECK, g_set.musicOn ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(g_calls, BM_SETCHECK, g_set.callFriendly ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(g_musicVol, TBM_SETPOS, TRUE, g_set.musicGainDb10);
     UpdateMusicVolLabel();
     UpdateMusicEnable();
@@ -487,6 +504,20 @@ void OnCommand(int id, int code) {
         break;
     case IDC_EXCL_OUT:
         g_set.exclusiveOut = Checked(g_exclOut);
+        SaveSettings();
+        RestartIfRunning();
+        break;
+    case IDC_CALLS:
+        g_set.callFriendly = Checked(g_calls);
+        UpdateMusicEnable();
+        SaveSettings();
+        RestartIfRunning();
+        if (!g_wantRunning) UpdateStatus();
+        break;
+    case IDM_CALLS:
+        g_set.callFriendly = !g_set.callFriendly;
+        SendMessageW(g_calls, BM_SETCHECK, g_set.callFriendly ? BST_CHECKED : BST_UNCHECKED, 0);
+        UpdateMusicEnable();
         SaveSettings();
         RestartIfRunning();
         break;
@@ -684,7 +715,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int show) {
     RegisterClassExW(&wc);
 
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    RECT r = {0, 0, S(500), S(598)};
+    RECT r = {0, 0, S(500), S(636)};
     AdjustWindowRect(&r, style, FALSE);
     HWND w = CreateWindowExW(0, kWndClass, L"MicMonitor - hear your mic through your DAC", style, CW_USEDEFAULT,
                              CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);

@@ -24,7 +24,7 @@ Bình thường, DAC được dùng chung với nhạc, và bộ đệm dùng ch
 
 1. Chọn một thiết bị phát dư mà Windows đang hiển thị là hoạt động, ví dụ "Speakers" tích hợp trên máy (Realtek) hoặc loa của màn hình HDMI.
 2. Trong **Windows Settings → System → Sound**, đặt thiết bị dư đó làm **thiết bị phát mặc định (default output)**. Những ứng dụng đang được chỉnh để phát thẳng ra DAC (một số trình nghe nhạc có mục chọn thiết bị riêng) cần chuyển về mặc định hoặc sang thiết bị dư.
-3. Trong MicMonitor, đánh dấu **Music mode** và chọn đúng thiết bị dư đó, sau đó đánh dấu **Exclusive DAC** và **Exclusive mic**.
+3. Trong MicMonitor, bỏ dấu **Call-friendly mode**, đánh dấu **Music mode** và chọn đúng thiết bị dư đó, sau đó đánh dấu **Exclusive DAC** và **Exclusive mic**. Trước khi gọi Meet hay Zoom, bật lại **Call-friendly mode**.
 4. Tắt hoặc rút loa thật của thiết bị dư, để nhạc chỉ phát ra tai nghe. Nếu khi bạn giảm hoặc tắt tiếng thiết bị đó trong Windows mà nhạc trong tai nghe cũng nhỏ đi, hãy để lại mức 100% và tắt loa thay vì giảm âm lượng.
 5. Để không phải chuyển đổi tần số lấy mẫu chút nào, hãy đặt thiết bị dư và DAC cùng một định dạng (ví dụ 24-bit, 48000 Hz) trong **Sound → chọn thiết bị → Properties → Advanced**.
 
@@ -36,6 +36,7 @@ Nếu máy không có thiết bị phát dư (ví dụ âm thanh tích hợp ch�
 
 | Tùy chọn | Tác dụng |
 |---|---|
+| **Call-friendly mode** | Bật sẵn. Không giữ riêng thiết bị nào, để Meet, Zoom, Discord dùng được micro và DAC. Khi bật, hai tùy chọn Exclusive không có tác dụng. |
 | **Exclusive mic** | Giao micro cho riêng ứng dụng, với bộ đệm nhỏ nhất (thường 3 ms thay vì 10 ms). Khi bật, các ứng dụng khác (Discord, OBS, DAW) không dùng được micro. |
 | **Exclusive DAC** | Độ trễ thấp nhất có thể. Khi bật, các ứng dụng khác không phát được qua DAC, nên hãy dùng chung với **Music mode**. |
 | **Music mode / Music volume** | Phát mọi âm thanh mà Windows gửi đến thiết bị dư qua DAC, trộn chung với micro. **Mute mic** không tắt tiếng nhạc. |
@@ -74,6 +75,15 @@ Không phần mềm nào làm được độ trễ bằng 0 với hai thiết b�
 4. Gõ nhẹ vào micro và nghe độ trễ. Sau đó bật **Exclusive mic** (và chế độ nhạc cùng **Exclusive DAC**) để so sánh.
 5. Để ứng dụng chạy trong 10 phút. Bộ đếm **dropouts** phải giữ ở 0 và **clock drift** phải ổn định ở một con số (thường dưới ±200 ppm).
 6. Nếu nghe tiếng lách tách, tăng safety buffer thêm 1 ms mỗi lần.
+
+## Dùng khi gọi Google Meet, Zoom, Discord
+
+Nếu bật **Exclusive mic** hoặc **Exclusive DAC**, Windows chỉ cho MicMonitor dùng thiết bị đó, nên Meet, Zoom hay Discord sẽ không tìm thấy micro hoặc không phát được tiếng.
+
+- **Call-friendly mode** (bật sẵn) không bao giờ giữ riêng micro hay DAC, nên ứng dụng gọi điện luôn dùng được. Khi bật, hai ô Exclusive sẽ bị làm mờ.
+- Muốn độ trễ thấp nhất khi không gọi, bỏ dấu **Call-friendly mode**, rồi bật lại trước khi gọi. Bạn cũng có thể bật/tắt nhanh bằng menu chuột phải ở biểu tượng dưới khay.
+- Sau khi đổi chế độ, hãy **đóng hẳn Chrome rồi mở lại**. Chrome chỉ dò micro lúc khởi động, nên có thể vẫn nhớ micro là đang bận.
+- MicMonitor tự xin Windows không giảm âm lượng của nó khi có cuộc gọi (tính năng "giảm âm thanh khác 80%" của Windows), nên bạn vẫn nghe rõ giọng mình trong lúc gọi.
 
 ## Phiên bản macOS
 

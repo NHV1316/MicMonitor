@@ -18,6 +18,7 @@
 #include <initguid.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
+#include <audiopolicy.h>
 #include <avrt.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <ks.h>
@@ -180,7 +181,7 @@ HRESULT Activate(Stream& s) {
     return s.dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, (void**)&s.client);
 }
 
-HRESULT OpenShared(Stream& s) {
+HRESULT OpenShared(Stream& s, bool classicOnly) {
     HRESULT hr = Activate(s);
     if (FAILED(hr)) return hr;
     WAVEFORMATEX* mix = nullptr;
@@ -192,7 +193,7 @@ HRESULT OpenShared(Stream& s) {
     // 1) IAudioClient3: request the smallest shared engine period the driver supports.
     Com<IAudioClient3> c3;
     bool done = false;
-    if (SUCCEEDED(s.client->QueryInterface(__uuidof(IAudioClient3), (void**)&c3))) {
+    if (!classicOnly && SUCCEEDED(s.client->QueryInterface(__uuidof(IAudioClient3), (void**)&c3))) {
         UINT32 def = 0, fund = 0, mn = 0, mx = 0;
         if (SUCCEEDED(c3->GetSharedModeEnginePeriod(s.wf(), &def, &fund, &mn, &mx)) && mn > 0) {
             hr = c3->InitializeSharedAudioStream(AUDCLNT_STREAMFLAGS_EVENTCALLBACK, mn, s.wf(), nullptr);
@@ -330,7 +331,17 @@ HRESULT FinishOpen(Stream& s) {
     if (SUCCEEDED(s.client->GetStreamLatency(&lat))) s.streamLatencyMs = lat / 10000.0;
     if (s.capture) hr = s.client->GetService(__uuidof(IAudioCaptureClient), (void**)&s.cap);
     else hr = s.client->GetService(__uuidof(IAudioRenderClient), (void**)&s.ren);
-    return hr;
+    if (FAILED(hr)) return hr;
+    if (!s.capture && !s.exclusive) {
+        // Opt out of Windows' "reduce other sounds during calls", so your own
+        // voice doesn't drop to 20% the moment Meet or Zoom starts a call.
+        Com<IAudioSessionControl> sc;
+        if (SUCCEEDED(s.client->GetService(__uuidof(IAudioSessionControl), (void**)&sc))) {
+            Com<IAudioSessionControl2> sc2;
+            if (SUCCEEDED(sc->QueryInterface(__uuidof(IAudioSessionControl2), (void**)&sc2))) sc2->SetDuckingPreference(TRUE);
+        }
+    }
+    return S_OK;
 }
 
 std::wstring Describe(const Stream& s) {
@@ -463,6 +474,8 @@ void MonitorEngine::ThreadMain(EngineConfig cfg) {
     out.capture = false;
     music.capture = true;
     const bool musicOn = !cfg.musicId.empty();
+    const bool exclOut = cfg.exclusiveOutput && !cfg.callFriendly;
+    const bool exclIn = cfg.exclusiveInput && !cfg.callFriendly;
     auto fail = [&](const wchar_t* what, HRESULT h) {
         initResult_ = FAILED(h) ? h : E_FAIL;
         initError_ = std::wstring(what) + L": " + HrText(h);
@@ -491,12 +504,12 @@ void MonitorEngine::ThreadMain(EngineConfig cfg) {
 
     // Output before the mic, so an exclusive mic can match the DAC's rate. An
     // exclusive DAC prefers the music device's rate, so music isn't resampled.
-    hr = cfg.exclusiveOutput ? OpenExclusive(out, musicOn ? music.f.rate : 0) : OpenShared(out);
+    hr = exclOut ? OpenExclusive(out, musicOn ? music.f.rate : 0) : OpenShared(out, false);
     if (FAILED(hr)) { fail(L"Could not open the output device", hr); goto cleanup; }
     hr = FinishOpen(out);
     if (FAILED(hr)) { fail(L"Could not open the output device", hr); goto cleanup; }
 
-    hr = cfg.exclusiveInput ? OpenExclusive(in, out.f.rate) : OpenShared(in);
+    hr = exclIn ? OpenExclusive(in, out.f.rate) : OpenShared(in, false);
     if (FAILED(hr)) { fail(L"Could not open the microphone", hr); goto cleanup; }
     hr = FinishOpen(in);
     if (FAILED(hr)) { fail(L"Could not open the microphone", hr); goto cleanup; }

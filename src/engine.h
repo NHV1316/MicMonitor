@@ -30,6 +30,10 @@ struct EngineConfig {
     std::wstring outputId;
     bool exclusiveInput = false;   // exclusive mode on the mic (smaller period)
     bool exclusiveOutput = false;  // exclusive mode on the DAC (blocks other apps!)
+    // Call-friendly mode: never take a device in exclusive mode, so Meet, Zoom,
+    // Discord etc. can always open the mic and the DAC. Overrides both
+    // exclusive options.
+    bool callFriendly = true;
     // Music mode: capture everything Windows plays on this other output device
     // (WASAPI loopback) and mix it into the DAC stream. Empty = off.
     std::wstring musicId;
