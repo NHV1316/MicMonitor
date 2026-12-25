@@ -3,7 +3,12 @@ name: Build macOS app
 on:
   push:
     branches: [main]
+  release:
+    types: [published]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   macos:
@@ -24,3 +29,12 @@ jobs:
         with:
           name: MicMonitor-macOS
           path: dist/MicMonitor-macOS.zip
+
+      - name: Attach the apps to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp dist/MicMonitor.exe "dist/MicMonitor-Windows.exe"
+          gh release upload "${{ github.event.release.tag_name }}" \
+            dist/MicMonitor-macOS.zip "dist/MicMonitor-Windows.exe" --clobber
