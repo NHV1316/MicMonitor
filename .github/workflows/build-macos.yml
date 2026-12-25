@@ -1,0 +1,26 @@
+name: Build macOS app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Timing and thread tests
+        run: |
+          clang++ -O2 -std=c++17 tests/sim.cpp -o sim && ./sim
+          clang++ -O1 -g -std=c++17 -fsanitize=thread tests/threads.cpp -o threads && ./threads
+
+      - name: Build MicMonitor.app
+        run: ./mac/build-mac.sh
+
+      - name: Upload the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: MicMonitor-macOS
+          path: dist/MicMonitor-macOS.zip

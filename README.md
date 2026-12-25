@@ -2,11 +2,11 @@
 
 Ứng dụng nhỏ cho Windows giúp phát tiếng từ micro USB thẳng sang DAC USB, để bạn nghe được giọng mình trong tai nghe với độ trễ thấp nhất mà Windows cho phép, trong khi nhạc và các ứng dụng khác vẫn phát qua DAC như bình thường. Ở chế độ nhạc (music mode), ứng dụng mang luôn cả nhạc qua DAC, nhờ đó DAC chạy được ở chế độ nhanh nhất.
 
-Không cần driver âm thanh ảo, không cần cài đặt. Chỉ là một file `.exe` khoảng 1 MB, dùng hệ thống âm thanh có sẵn của Windows (WASAPI).
+Không cần driver âm thanh ảo, không cần cài đặt. Chỉ là một file `.exe` khoảng 1 MB, dùng hệ thống âm thanh có sẵn của Windows (WASAPI). Có cả bản cho macOS, xem mục "Phiên bản macOS".
 
 > Ứng dụng chưa được chạy thử trên máy Windows thật. Nó được biên dịch chéo trên Linux, còn phần xử lý thời gian đã được kiểm tra bằng mô phỏng (xem mục "Đã kiểm tra như thế nào"). Hãy chuẩn bị tinh thần cần sửa thêm một vòng sau lần chạy thử đầu tiên.
 
-## Cài đặt
+## Cài đặt (Windows)
 
 1. Chép `dist/MicMonitor.exe` vào thư mục bất kỳ, ví dụ `C:\Tools\MicMonitor\`.
 2. Nhấp đúp để mở. Windows SmartScreen có thể cảnh báo vì file chưa được ký số: chọn **More info → Run anyway**.
@@ -75,6 +75,54 @@ Không phần mềm nào làm được độ trễ bằng 0 với hai thiết b�
 5. Để ứng dụng chạy trong 10 phút. Bộ đếm **dropouts** phải giữ ở 0 và **clock drift** phải ổn định ở một con số (thường dưới ±200 ppm).
 6. Nếu nghe tiếng lách tách, tăng safety buffer thêm 1 ms mỗi lần.
 
+## Phiên bản macOS
+
+MicMonitor cũng có bản cho macOS 12 trở lên, chạy trên thanh menu (biểu tượng micro ở góc trên bên phải màn hình). Trên Mac đơn giản hơn nhiều: macOS cho phép nhiều ứng dụng dùng chung một thiết bị với bộ đệm rất nhỏ, nên nhạc vẫn phát qua DAC như bình thường mà không cần chế độ nhạc hay exclusive.
+
+> Bản macOS chưa được chạy thử trên máy Mac thật. Ứng dụng được GitHub biên dịch tự động trên máy Mac của GitHub.
+
+### Tải về và mở lần đầu
+
+1. Vào repository MicMonitor trên GitHub, mở thẻ **Actions**, chọn lần chạy mới nhất của **Build macOS app** có dấu tích xanh.
+2. Ở mục **Artifacts**, tải **MicMonitor-macOS** về rồi giải nén cho đến khi thấy **MicMonitor.app**. Kéo ứng dụng vào thư mục **Applications**.
+3. Ứng dụng chưa được Apple ký, nên lần đầu macOS sẽ chặn:
+   - macOS 14 trở về trước: nhấp chuột phải vào MicMonitor.app → **Open** → **Open**.
+   - macOS 15 trở lên: mở thử một lần, sau đó vào **System Settings → Privacy & Security**, kéo xuống và bấm **Open Anyway**.
+4. Khi được hỏi, cho phép MicMonitor dùng **micro**. Nếu lỡ từ chối, bật lại trong **System Settings → Privacy & Security → Microphone**.
+
+### Sử dụng
+
+Nhấp vào biểu tượng micro trên thanh menu:
+
+- **Microphone** và **Play Through**: chọn micro USB và DAC USB.
+- **Start Monitoring / Stop Monitoring**: bật hoặc tắt.
+- **Mute Mic** (hoặc **⌃⌥M** ở bất cứ đâu) và thanh **Volume**: chỉ thay đổi âm lượng bạn nghe.
+- **Mic Channels**: giống bản Windows. "Mono (mix L+R)" hợp với hầu hết micro USB.
+- **Buffer Size**: bộ đệm càng nhỏ thì độ trễ càng thấp. Bắt đầu với 64 frames, thử 32 nếu không bị lách tách, và tăng lên 128 nếu có.
+- **Safety Buffer**: mặc định 1 ms. Tăng lên nếu nghe lách tách.
+- **Open at Login** (macOS 13 trở lên): tự mở khi đăng nhập.
+
+Dòng đầu của menu cho biết độ trễ ước tính từ micro đến tai, đã tính cả độ trễ mà thiết bị tự báo.
+
+### Độ trễ dự kiến trên Mac
+
+| Buffer Size | Độ trễ ứng dụng tạo thêm (mô phỏng) |
+|---|---|
+| 32 frames | khoảng 4,5 ms |
+| 64 frames | khoảng 6,5 ms |
+| 128 frames | khoảng 10,5 ms |
+
+Driver và bộ chuyển đổi của micro và DAC còn cộng thêm vài ms (menu có tính phần này). Các con số này gần với Loopback.
+
+### Tự biên dịch trên Mac
+
+```
+xcode-select --install
+./mac/build-mac.sh
+```
+
+Ứng dụng nằm ở `build-mac/MicMonitor.app`.
+
 ## Cách ứng dụng hoạt động
 
 - Một luồng ưu tiên cao (chế độ lập lịch "Pro Audio" của Windows) điều khiển cả hai thiết bị, được đánh thức bởi sự kiện của từng thiết bị.
@@ -85,15 +133,17 @@ Không phần mềm nào làm được độ trễ bằng 0 với hai thiết b�
 
 ## Đã kiểm tra như thế nào
 
+`tests/threads.cpp` chạy bộ đồng bộ xung nhịp trên hai luồng cùng lúc, như trên macOS, để tìm lỗi tranh chấp dữ liệu (dùng ThreadSanitizer). GitHub chạy cả hai bài kiểm tra mỗi lần biên dịch bản macOS.
+
 `tests/sim.cpp` mô phỏng một micro và một DAC với xung nhịp lệch nhau và độ trễ đánh thức luồng thất thường, rồi đo số lần mất tiếng, độ trễ và khả năng bám theo độ lệch xung nhịp. Chạy trên Linux hoặc macOS:
 
 ```
 g++ -O2 -std=c++17 tests/sim.cpp -o sim && ./sim
 ```
 
-Kết quả gần nhất: không mất tiếng trong mọi tình huống bình thường (kể cả chế độ nhạc), độ lệch xung nhịp được bám sát trong khoảng 10 ppm, chỉ mất tiếng một lần rồi tự phục hồi sau một lần treo giả lập 40 ms, và đường nhạc phẳng đến 20 kHz trong phạm vi 0,13 dB.
+Kết quả gần nhất: không mất tiếng trong mọi tình huống bình thường (kể cả chế độ nhạc và bộ đệm nhỏ của macOS), không có lỗi tranh chấp dữ liệu, độ lệch xung nhịp được bám sát trong khoảng 10 ppm, chỉ mất tiếng một lần rồi tự phục hồi sau một lần treo giả lập 40 ms, và đường nhạc phẳng đến 20 kHz trong phạm vi 0,13 dB.
 
-## Biên dịch
+## Biên dịch (Windows)
 
 Trên Linux (Ubuntu/Debian):
 
@@ -109,13 +159,16 @@ pacman -S mingw-w64-ucrt-x86_64-gcc
 CXX=g++ WINDRES=windres ./build.sh
 ```
 
-Biểu tượng ứng dụng được vẽ bằng `tools/make_icon.py` (cần Pillow) và đã có sẵn trong `res/app.ico`.
+Biểu tượng ứng dụng được vẽ bằng `tools/make_icon.py` (cần Pillow) và đã có sẵn trong `res/app.ico` và `res/AppIcon.icns`.
 
 ## Các file
 
 - `src/engine.cpp`, `src/engine.h`: thiết lập thiết bị (WASAPI dùng chung, dùng chung độ trễ thấp và exclusive) và luồng xử lý âm thanh.
 - `src/bridge.h`: bộ đệm vòng, điều khiển độ lệch xung nhịp và bộ chuyển đổi windowed sinc (không chứa mã riêng của Windows, dùng chung với bài kiểm tra).
 - `src/main.cpp`: cửa sổ, biểu tượng ở khay, phím tắt, cài đặt, khởi động cùng Windows.
-- `res/`: biểu tượng, manifest, thông tin phiên bản.
+- `res/`: biểu tượng (Windows và macOS), manifest, thông tin phiên bản.
+- `mac/MicMonitorMac.mm`, `mac/Info.plist`, `mac/build-mac.sh`: bản macOS (ứng dụng thanh menu dùng CoreAudio).
+- `.github/workflows/build-macos.yml`: GitHub tự chạy kiểm tra và biên dịch bản macOS.
 - `tests/sim.cpp`: mô phỏng thời gian.
+- `tests/threads.cpp`: kiểm tra chạy hai luồng.
 - `dist/MicMonitor.exe`: ứng dụng đã biên dịch (64-bit, Windows 10 hoặc 11).

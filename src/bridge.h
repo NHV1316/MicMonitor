@@ -1,10 +1,15 @@
 // MicMonitor - bridge.h
 // Platform-neutral core: ring buffer + adaptive resampler (windowed sinc) that joins two
-// audio devices running on separate clocks. Used by engine.cpp and by the
-// Linux simulation test in tests/sim.cpp.
+// audio devices running on separate clocks. Used by the Windows engine
+// (one thread), the macOS engine (capture and playback on two different
+// audio threads) and the Linux tests in tests/.
+//
+// Threading: Push()/AfterPush() may run on one thread and Pull() on another
+// (single producer, single consumer). Nothing else is shared.
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -31,7 +36,12 @@ public:
         // Keep the passband as wide as possible (flat to ~20 kHz even from a
         // 44.1 kHz source); when lowering the rate, cut below the new Nyquist.
         BuildKernel(outRate >= inRate ? 0.49 : 0.47 * (double)outRate / inRate);
-        wpos_ = rpos_ = (uint64_t)H_;  // frames before rpos are silence (filter history)
+        wlocal_ = (uint64_t)H_;  // frames before rpos are silence (filter history)
+        wpos_.store(wlocal_);
+        rpos_.store(wlocal_);
+        resync_.store(false);
+        lastArrival_.store(0.0);
+        haveArrival_.store(false);
         frac_ = 0.0;
         priming_ = true;
         filtInit_ = false;
@@ -42,20 +52,19 @@ public:
 
     // Capture side: append one stereo frame.
     inline void Push(float l, float r) {
-        float* d = &ring_[(wpos_ & mask_) * 2];
+        float* d = &ring_[(wlocal_ & mask_) * 2];
         d[0] = l;
         d[1] = r;
-        wpos_++;
+        wlocal_++;
     }
     // Call after each captured packet, with the current time in seconds.
     void AfterPush(double nowSec) {
-        lastArrival_ = nowSec;
-        haveArrival_ = true;
-        if (wpos_ - rpos_ > cap_ - 2 * (size_t)H_ - 8) {  // render side stalled: drop old audio
-            rpos_ = wpos_ - cap_ / 2;
-            frac_ = 0.0;
-            overruns++;
-        }
+        // Publish the new frames (release: the ring data is visible first).
+        wpos_.store(wlocal_, std::memory_order_release);
+        lastArrival_.store(nowSec, std::memory_order_release);
+        haveArrival_.store(true, std::memory_order_release);
+        // Playback side stalled for most of a second: ask it to skip ahead.
+        if (wlocal_ - rpos_.load(std::memory_order_acquire) > cap_ / 2) resync_.store(true);
     }
 
     // Render side: produce `want` interleaved stereo frames at the output rate.
@@ -69,21 +78,29 @@ public:
         // packet depending on where we are between two packets. Add the audio
         // captured since the last packet ("in flight") to get a smooth figure
         // that tracks true delay, whatever the phase between the two clocks.
+        uint64_t wpos = wpos_.load(std::memory_order_acquire);
+        uint64_t rpos = rpos_.load(std::memory_order_relaxed);
+        if (resync_.exchange(false)) {
+            rpos = wpos - (uint64_t)(inPeriod_ + chunk + 2 * H_);
+            frac_ = 0.0;
+            overruns++;
+        }
         double inFlight = 0.0;
-        if (haveArrival_) inFlight = std::max(0.0, std::min(3.0 * inPeriod_, (nowSec - lastArrival_) * inRate_));
+        if (haveArrival_.load(std::memory_order_acquire))
+            inFlight = std::max(0.0, std::min(3.0 * inPeriod_, (nowSec - lastArrival_.load(std::memory_order_acquire)) * inRate_));
         // Wanted (smoothed) fill just before a render pull: one render chunk,
         // one full mic packet (worst-case phase), interpolation look-ahead and
         // the user's safety margin for scheduling jitter.
         double target = chunk + inPeriod_ + (double)H_ + 2.0 + safetyFrames;
         targetMs = target * 1000.0 / inRate_;
-        double fill = (double)(wpos_ - rpos_) - frac_ + inFlight;
+        double fill = (double)(wpos - rpos) - frac_ + inFlight;
 
         if (priming_ && fill >= target) {
             // Start (or restart after a dropout) exactly at the target fill,
             // dropping any extra so we don't begin with added delay.
             if (fill > target + 1.0) {
                 uint64_t skip = (uint64_t)(fill - target);
-                rpos_ += skip;
+                rpos += skip;
                 fill -= (double)skip;
             }
             priming_ = false;
@@ -93,7 +110,7 @@ public:
             double overLimit = target + std::max(0.030 * inRate_, 2.0 * inPeriod_ + chunk);
             if (fill > overLimit) {  // far behind (e.g. after a stall): jump to target
                 uint64_t skip = (uint64_t)(fill - target);
-                rpos_ += skip;
+                rpos += skip;
                 fill -= (double)skip;
                 filtInit_ = false;
                 overruns++;
@@ -114,16 +131,17 @@ public:
             double step = baseStep_ * (1.0 + corr);
 
             for (uint32_t i = 0; i < want; i++) {
-                if (wpos_ - rpos_ < (uint64_t)H_ + 1) {  // ran dry
+                if (wpos - rpos < (uint64_t)H_ + 1) {  // ran dry
                     underruns++;
                     priming_ = true;
                     break;
                 }
-                Interp(frac_, &outStereo[i * 2]);
+                Interp(rpos, frac_, &outStereo[i * 2]);
                 frac_ += step;
-                while (frac_ >= 1.0) { frac_ -= 1.0; rpos_++; }
+                while (frac_ >= 1.0) { frac_ -= 1.0; rpos++; }
             }
         }
+        rpos_.store(rpos, std::memory_order_release);
         fillMs = fill * 1000.0 / inRate_;
 
         float gt = priming_ ? 0.0f : targetGain;
@@ -178,7 +196,7 @@ private:
     }
 
     // Interpolated stereo frame at position rpos_ + t (0 <= t < 1).
-    inline void Interp(double t, float* outLR) const {
+    inline void Interp(uint64_t rpos, double t, float* outLR) const {
         const int taps = 2 * H_;
         double pp = t * kPhases;
         int p = (int)pp;
@@ -186,7 +204,7 @@ private:
         float a = (float)(pp - p);
         const float* r0 = &table_[(size_t)p * taps];
         const float* r1 = r0 + taps;
-        uint64_t base = rpos_ - (uint64_t)(H_ - 1);
+        uint64_t base = rpos - (uint64_t)(H_ - 1);
         float l = 0.0f, r = 0.0f;
         for (int k = 0; k < taps; k++) {
             float c = r0[k] + (r1[k] - r0[k]) * a;
@@ -206,12 +224,15 @@ private:
     size_t cap_ = 0;
     uint64_t mask_ = 0;
     std::vector<float> ring_;
-    uint64_t wpos_ = 1, rpos_ = 1;
+    uint64_t wlocal_ = 1;                 // producer only
+    std::atomic<uint64_t> wpos_{1};       // published by producer
+    std::atomic<uint64_t> rpos_{1};       // published by consumer
+    std::atomic<bool> resync_{false};
     double frac_ = 0.0;
     bool priming_ = true;
     double filt_ = 0.0, integPpm_ = 0.0;
     bool filtInit_ = false;
     float gain_ = 0.0f;
-    double lastArrival_ = 0.0;
-    bool haveArrival_ = false;
+    std::atomic<double> lastArrival_{0.0};
+    std::atomic<bool> haveArrival_{false};
 };

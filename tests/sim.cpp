@@ -165,6 +165,9 @@ int main() {
         {"big clock error (500 ppm)", 48000, 48000, 144, 480, +500, -300, 1.0, 2, 0, 0},
         {"music mode: loopback 10 ms -> excl. DAC 3 ms", 48000, 48000, 480, 144, +40, -40, 3.0, 10, 0, 0, 32},
         {"music mode: 44.1k loopback -> 48k excl. DAC", 44100, 48000, 441, 144, +40, -40, 3.0, 10, 0, 0, 32},
+        {"macOS: 64-frame buffers both sides", 48000, 48000, 64, 64, +60, -40, 0.5, 1, 0, 0},
+        {"macOS: 32-frame buffers both sides", 48000, 48000, 32, 32, +60, -40, 0.5, 1, 0, 0},
+        {"macOS: 128-frame buffers, 44.1k DAC", 48000, 44100, 128, 118, +60, -40, 0.8, 1, 0, 0},
         {"one 40 ms hiccup at 20 s", 48000, 48000, 144, 480, +60, -40, 1.0, 2, 20.0, 40.0},
     };
     printf("%-42s %6s %6s %6s %20s %18s\n", "scenario", "drops", "resync", "starve", "latency min/avg/max", "drift est/true ppm");
